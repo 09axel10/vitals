@@ -1,0 +1,5 @@
+# Link with the LLD and C runtime files that ship with Rust, so building needs
+# nothing else installed.
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]
