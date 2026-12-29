@@ -202,7 +202,7 @@ impl Painter<'_> {
 
     fn header(&mut self, st: &Stats, r: Rect) {
         let t = unsafe { GetLocalTime() };
-        self.text(&format!("{:02}:{:02}", t.wHour, t.wMinute), r, 28.0, true, INK, Left);
+        self.text(&clock(t.wHour, t.wMinute), r, 28.0, true, INK, Left);
         let (d, h, m) = (st.uptime_secs / 86400, st.uptime_secs / 3600 % 24, st.uptime_secs / 60 % 60);
         let up = if d > 0 { format!("Up {d}d {h}h") } else { format!("Up {h}h {m}m") };
         self.text(&up, Rect::new(r.x, r.y + 12.0, r.w, 20.0), 13.0, false, DIM, Right);
@@ -496,6 +496,11 @@ impl Painter<'_> {
 
 // ---------------------------------------------------------------- formatting
 
+/// 12-hour time.
+fn clock(hour: u16, minute: u16) -> String {
+    let half = if hour < 12 { "AM" } else { "PM" };
+    format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
+}
 fn ratio(a: u64, b: u64) -> f32 {
     if b == 0 { 0.0 } else { a as f32 / b as f32 }
 }
@@ -533,5 +538,16 @@ fn bytes(b: f64) -> String {
         format!("{m:.1} MB/s")
     } else {
         format!("{:.0} KB/s", b / 1024.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clock;
+
+    #[test]
+    fn clock_is_12_hour() {
+        let t = [(0, 5), (9, 30), (11, 59), (12, 0), (13, 7), (23, 59)].map(|(h, m)| clock(h, m));
+        assert_eq!(t, ["12:05 AM", "9:30 AM", "11:59 AM", "12:00 PM", "1:07 PM", "11:59 PM"]);
     }
 }
