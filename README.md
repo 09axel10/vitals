@@ -20,5 +20,8 @@ It isn't code-signed, so Windows may warn about an unknown publisher.
 CPU temperature works on AMD Ryzen and Intel. NVIDIA cards are read through NVIDIA's
 library, AMD and Intel graphics through Windows (`--windows-gpu` forces that route).
 
-`assets/*.bin` are from PawnIO.Modules 0.2.12 (LGPL-2.1, licence alongside),
-source: https://github.com/namazso/PawnIO.Modules
+## License
+
+Vitals is under the [MIT license](LICENSE). The exception is `assets/*.bin`, which are from
+[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) 0.2.12 and keep their own
+[LGPL-2.1 license](assets/PawnIO.Modules.LICENSE.txt).
