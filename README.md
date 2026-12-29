@@ -2,7 +2,11 @@
 
 A small PC monitor for a side screen, drawn with plain Win32 and Direct2D.
 
-<img src="docs/screenshot.png" width="420" alt="Vitals in portrait, showing CPU, GPU, memory, network and storage">
+<img src="docs/landscape.png" width="800" alt="Vitals in landscape, with CPU, GPU, memory, network, storage and top apps">
+
+The layout follows the window's shape, so it also works on a portrait screen:
+
+<img src="docs/portrait.png" width="400" alt="Vitals in portrait, showing CPU, GPU, memory, network and storage">
 
 **Download:** get `VitalsSetup.exe` from the [latest release](https://github.com/09axel10/vitals/releases/latest).
 It isn't code-signed, so Windows may warn about an unknown publisher.
