@@ -1,5 +1,6 @@
 # Builds Vitals.exe and the one-file installer, VitalsSetup.exe.
 $env:Path += ";$env:USERPROFILE\.cargo\bin"
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'Rust is not installed. Get it from https://rustup.rs' }
 # A short path, because Windows tools fail on very long ones.
 $env:CARGO_TARGET_DIR = "$env:TEMP\vitals-build"
 # Keeps your Windows user name out of the finished programs.

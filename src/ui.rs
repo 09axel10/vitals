@@ -387,16 +387,20 @@ impl Painter<'_> {
     }
 
     /// The last minute, newest on the right.
-    fn chart(&mut self, r: Rect, data: &History, max: f32, top: &str, col: u32) {
+    fn chart(&mut self, mut r: Rect, data: &History, max: f32, top: &str, col: u32) {
         if r.h < 16.0 {
             return;
         }
+        if r.h >= 56.0 && !top.is_empty() {
+            // Above the plot, so the line never runs through the labels.
+            let line = Rect::new(r.x, r.y - 2.0, r.w, 14.0);
+            self.text(top, line, 10.0, false, DIM, Left);
+            self.text("Last 60 s", line, 10.0, false, DIM, Right);
+            r.y += 15.0;
+            r.h -= 15.0;
+        }
         for f in [0.0, 0.5, 1.0] {
             self.fill(Rect::new(r.x, r.y + r.h * f - 0.5, r.w, 1.0), 0.0, GRID, 1.0);
-        }
-        if r.h >= 40.0 && !top.is_empty() {
-            self.text(top, Rect::new(r.x, r.y + 3.0, 60.0, 14.0), 10.0, false, DIM, Left);
-            self.text("60 s", Rect::new(r.x, r.y + r.h - 16.0, 60.0, 14.0), 10.0, false, DIM, Left);
         }
         let n = data.0.len();
         if n < 2 {
