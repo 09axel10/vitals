@@ -117,12 +117,12 @@ impl Sensors {
         };
         s.stats.cpu.name = cpu_name();
         s.stats.cpu.temp_supported = cpu_temp_supported();
-        s.sample();
+        s.sample(true);
         s
     }
 
-    /// Called once per second.
-    pub fn sample(&mut self) {
+    /// Called once per second. Listing the running apps is the slowest part, so only when it shows.
+    pub fn sample(&mut self, list_apps: bool) {
         let st = &mut self.stats;
         if let Some(p) = &mut self.pdh {
             p.sample(st);
@@ -136,7 +136,7 @@ impl Sensors {
             a.sample(&mut st.cpu);
         }
         if let Some(n) = &self.nvml {
-            n.sample(st.gpu.get_or_insert_with(Gpu::default));
+            n.sample(st.gpu.get_or_insert_with(Gpu::default), self.tick % 4 == 0);
         }
         if let Some(g) = &mut self.any_gpu {
             g.sample(st.gpu.get_or_insert_with(Gpu::default));
@@ -156,7 +156,7 @@ impl Sensors {
         if self.tick % 30 == 0 {
             st.drives = drives();
         }
-        if self.tick % 2 == 0 {
+        if list_apps && self.tick % 2 == 0 {
             self.procs.sample(&mut st.processes);
         }
         self.tick += 1;
@@ -388,7 +388,7 @@ impl Nvml {
         }
     }
 
-    fn sample(&self, g: &mut Gpu) {
+    fn sample(&self, g: &mut Gpu, read_fan: bool) {
         unsafe {
             if g.name.is_empty() {
                 g.name = self.name.clone();
@@ -405,9 +405,12 @@ impl Nvml {
             let mut v = 0;
             let r = (self.clock)(self.dev, 0, &mut v);
             g.mhz = read(r, v);
-            let mut v = 0;
-            let r = (self.fan)(self.dev, &mut v);
-            g.fan = read(r, v);
+            // Slower to read than all the rest together.
+            if read_fan {
+                let mut v = 0;
+                let r = (self.fan)(self.dev, &mut v);
+                g.fan = read(r, v);
+            }
             let mut m = [0u64; 3]; // total, free, used
             if (self.mem)(self.dev, &mut m) == 0 {
                 g.mem_total = m[0];
@@ -594,7 +597,7 @@ impl ProcessSampler {
             self.at = Some(now);
 
             let mut times = HashMap::with_capacity(self.prev.len() + 16);
-            let mut apps: HashMap<String, (f32, u64)> = HashMap::new();
+            let mut apps: HashMap<&[u16], (f32, u64)> = HashMap::new();
             let mut p = self.buf.as_ptr().cast::<u8>();
             loop {
                 // Offsets into SYSTEM_PROCESS_INFORMATION (64-bit).
@@ -605,7 +608,9 @@ impl ProcessSampler {
                 let name_ptr = p.add(64).cast::<*const u16>().read();
                 let pid = p.add(80).cast::<usize>().read();
                 if pid != 0 && !name_ptr.is_null() {
-                    let name = String::from_utf16_lossy(std::slice::from_raw_parts(name_ptr, name_len));
+                    // Points into `buf`, so only the names that end up on screen are copied.
+                    let name = std::slice::from_raw_parts(name_ptr, name_len);
+
                     let used = match (span, self.prev.get(&pid)) {
                         (Some(s), Some(&t)) if s > 0.0 => (time.saturating_sub(t) as f64 / s * 100.0) as f32,
                         _ => 0.0,
@@ -621,16 +626,13 @@ impl ProcessSampler {
                 p = p.add(next as usize);
             }
             self.prev = times;
-            *out = apps
-                .into_iter()
-                .map(|(name, (cpu, mem))| Process {
-                    name: name.strip_suffix(".exe").unwrap_or(&name).to_string(),
-                    cpu,
-                    mem,
-                })
-                .collect();
-            out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem)));
-            out.truncate(12);
+            let mut apps: Vec<_> = apps.into_iter().collect();
+            apps.sort_unstable_by(|(_, a), (_, b)| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+            out.clear();
+            out.extend(apps.iter().take(12).map(|&(name, (cpu, mem))| {
+                let name = String::from_utf16_lossy(name);
+                Process { name: name.strip_suffix(".exe").unwrap_or(&name).to_string(), cpu, mem }
+            }));
         }
     }
 }
@@ -665,7 +667,7 @@ mod tests {
         let (mut ua, mut ub, n) = (0.0, 0.0, 12);
         for _ in 0..n {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            nv.sample(&mut a);
+            nv.sample(&mut a, true);
             any.sample(&mut b);
             ua += a.usage.unwrap() / n as f32;
             ub += b.usage.unwrap() / n as f32;
