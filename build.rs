@@ -1,4 +1,4 @@
-//! Embeds the icon and manifest by writing a small COFF object, so no resource
+//! Embeds the icon, version details and manifest by writing a small COFF object, so no resource
 //! compiler (Windows SDK or MinGW) is needed to build.
 use std::{env, fs, path::PathBuf};
 
@@ -24,6 +24,48 @@ fn dir(v: &mut Vec<u8>, n: usize) {
     p16(v, n as u16);
 }
 
+/// One block of a version resource. A string's length counts characters, other values count bytes.
+fn block(key: &str, value: &[u8], string: bool, children: &[Vec<u8>]) -> Vec<u8> {
+    let mut v = Vec::new();
+    p16(&mut v, 0);
+    p16(&mut v, (if string { value.len() / 2 } else { value.len() }) as u16);
+    p16(&mut v, string as u16);
+    v.extend(utf16(key));
+    for part in std::iter::once(value).chain(children.iter().map(|c| &c[..])) {
+        v.resize(v.len().next_multiple_of(4), 0);
+        v.extend(part);
+    }
+    let len = v.len() as u16;
+    v[..2].copy_from_slice(&len.to_le_bytes());
+    v
+}
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+/// The name Windows shows in Task Manager, the admin prompt and file properties.
+fn version_info(name: &str) -> Vec<u8> {
+    let version = env::var("CARGO_PKG_VERSION").unwrap();
+    let n: Vec<u32> = version.split('.').map(|p| p.parse().unwrap()).collect();
+    let (high, low) = (n[0] << 16 | n[1], n[2] << 16);
+    let mut fixed = Vec::new();
+    // Signature, layout version, file and product version, flags, Windows NT, application.
+    for x in [0xFEEF_04BD, 0x1_0000, high, low, high, low, 0x3F, 0, 0x4_0004, 1, 0, 0, 0] {
+        p32(&mut fixed, x);
+    }
+    let text = |k: &str, v: &str| block(k, &utf16(v), true, &[]);
+    let strings = [
+        text("CompanyName", "Bori3Design"),
+        text("FileDescription", name),
+        text("FileVersion", &version),
+        text("ProductName", "Vitals by Bori3Design"),
+        text("ProductVersion", &version),
+    ];
+    let table = block("040904b0", &[], true, &strings);
+    let language = block("Translation", &[0x09, 0x04, 0xB0, 0x04], false, &[]);
+    let parts = [block("StringFileInfo", &[], true, &[table]), block("VarFileInfo", &[], true, &[language])];
+    block("VS_VERSION_INFO", &fixed, false, &parts)
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // Shared with the installer, which lives one folder down and always needs admin rights.
@@ -47,8 +89,15 @@ fn main() {
     }
     const ICON: u32 = 3;
     const GROUP_ICON: u32 = 14;
+    const VERSION: u32 = 16;
     const MANIFEST_TYPE: u32 = 24;
-    let types = [(ICON, icons), (GROUP_ICON, vec![(1, group)]), (MANIFEST_TYPE, vec![(1, manifest.into())])];
+    let name = if setup { "Vitals by Bori3Design Setup" } else { "Vitals by Bori3Design" };
+    let types = [
+        (ICON, icons),
+        (GROUP_ICON, vec![(1, group)]),
+        (VERSION, vec![(1, version_info(name))]),
+        (MANIFEST_TYPE, vec![(1, manifest.into())]),
+    ];
 
     // Tree: types -> ids -> language -> data entry -> bytes.
     const SUBDIR: u32 = 0x8000_0000;

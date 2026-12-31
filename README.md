@@ -1,4 +1,4 @@
-# Vitals
+# Vitals by Bori3Design
 
 A small PC monitor for a side screen, drawn with plain Win32 and Direct2D.
 
@@ -12,7 +12,10 @@ The layout follows the window's shape, so it also works on a portrait screen:
 It isn't code-signed, so Windows may warn about an unknown publisher.
 
 - Drag to move, drag an edge to resize. The layout follows the window's shape.
-- Double-click or F11 fills the screen. Right-click for always on top and Quit.
+- Double-click or F11 fills the screen. Right-click for always on top, Task Manager and Quit.
+- Press D, or right-click > Dim, to darken it at night.
+- "Max" is the highest temperature since Vitals started. Memory and drive bars turn
+  yellow, then red, when nearly full.
 - CPU temperature and power need the PawnIO driver and admin rights. Decline the
   prompt, or start with `--no-admin`, to run without them.
 - The window position is saved in `vitals.ini` next to the exe.
@@ -28,6 +31,6 @@ library, AMD and Intel graphics through Windows (`--windows-gpu` forces that rou
 
 ## License
 
-Vitals is under the [MIT license](LICENSE). The exception is `assets/*.bin`, which are from
+Vitals by Bori3Design is under the [MIT license](LICENSE). The exception is `assets/*.bin`, which are from
 [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) 0.2.12 and keep their own
 [LGPL-2.1 license](assets/PawnIO.Modules.LICENSE.txt).

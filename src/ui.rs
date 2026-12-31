@@ -74,7 +74,7 @@ impl Ui {
         }
     }
 
-    pub fn draw(&mut self, st: &Stats, dc: HDC, w: i32, h: i32) -> Result<()> {
+    pub fn draw(&mut self, st: &Stats, dc: HDC, w: i32, h: i32, dim: bool) -> Result<()> {
         if w <= 0 || h <= 0 {
             return Ok(());
         }
@@ -111,6 +111,9 @@ impl Ui {
                 p.landscape(st, page);
             } else {
                 p.portrait(st, page);
+            }
+            if dim {
+                p.fill(page, 0.0, 0, 0.6);
             }
             if rt.EndDraw(None, None).is_err() {
                 self.target = None;
@@ -205,13 +208,15 @@ impl Painter<'_> {
         self.text(&clock(t.wHour, t.wMinute), r, 28.0, true, INK, Left);
         let (d, h, m) = (st.uptime_secs / 86400, st.uptime_secs / 3600 % 24, st.uptime_secs / 60 % 60);
         let up = if d > 0 { format!("Up {d}d {h}h") } else { format!("Up {h}h {m}m") };
-        self.text(&up, Rect::new(r.x, r.y + 12.0, r.w, 20.0), 13.0, false, DIM, Right);
+        let today = date(t.wDayOfWeek, t.wMonth, t.wDay);
+        self.text(&today, Rect::new(r.x, r.y + 1.0, r.w, 18.0), 13.0, true, INK, Right);
+        self.text(&up, Rect::new(r.x, r.y + 20.0, r.w, 18.0), 12.0, false, DIM, Right);
     }
 
     fn cpu(&mut self, st: &Stats, r: Rect) {
         let c = &st.cpu;
         let hint = if c.temp_supported { "Run as admin" } else { "Not available" };
-        let body = self.main_card(r, "CPU", &c.name, Some(c.usage), c.temp, (80.0, 90.0), hint);
+        let body = self.main_card(r, "CPU", &c.name, Some(c.usage), (c.temp, c.peak), (80.0, 90.0), hint);
         // One thin bar per thread.
         let bars = Rect::new(body.x, body.y + body.h - 52.0, body.w, 24.0);
         if !c.cores.is_empty() {
@@ -238,11 +243,11 @@ impl Painter<'_> {
 
     fn gpu(&mut self, st: &Stats, r: Rect) {
         let Some(g) = &st.gpu else {
-            self.main_card(r, "GPU", "No graphics card found", None, None, (0.0, 0.0), "");
+            self.main_card(r, "GPU", "No graphics card found", None, (None, None), (0.0, 0.0), "");
             return;
         };
         let name = g.name.trim_start_matches("NVIDIA ").trim_start_matches("AMD ");
-        let body = self.main_card(r, "GPU", name, g.usage, g.temp, (78.0, 85.0), "Not available");
+        let body = self.main_card(r, "GPU", name, g.usage, (g.temp, g.peak), (78.0, 85.0), "Not available");
         let y = body.y + body.h - 52.0;
         let line = Rect::new(body.x, y, body.w, 16.0);
         self.text(if g.mem_shared { "Shared memory" } else { "Video memory" }, line, 12.0, false, DIM, Left);
@@ -271,7 +276,7 @@ impl Painter<'_> {
         title: &str,
         name: &str,
         usage: Option<f32>,
-        temp: Option<f32>,
+        (temp, peak): (Option<f32>, Option<f32>),
         (warm, hot): (f32, f32),
         no_temp: &str,
     ) -> Rect {
@@ -297,7 +302,10 @@ impl Painter<'_> {
                 let x = c.x + c.w - 44.0;
                 self.fill(Rect::new(x, label.y + 5.0, 8.0, 8.0), 4.0, col, 1.0);
             }
-            _ => self.text("Temperature", label, 12.0, false, DIM, Right),
+            _ => {
+                let max = peak.map_or(String::new(), |v| format!(" · max {v:.0}°"));
+                self.text(&format!("Temperature{max}"), label, 12.0, false, DIM, Right);
+            }
         }
         Rect::new(c.x, c.y + 70.0, c.w, c.h - 70.0)
     }
@@ -307,7 +315,7 @@ impl Painter<'_> {
         let c = self.card(r, "Memory", &used);
         let v = ratio(st.ram_used, st.ram_total);
         self.text(&format!("{:.0}%", v * 100.0), Rect::new(c.x, c.y - 2.0, 80.0, 30.0), 22.0, true, INK, Left);
-        self.meter(Rect::new(c.x + 72.0, c.y + 11.0, c.w - 72.0, 8.0), v, BLUE);
+        self.meter(Rect::new(c.x + 72.0, c.y + 11.0, c.w - 72.0, 8.0), v, memory_color(v));
     }
 
     fn network(&mut self, st: &Stats, r: Rect) {
@@ -330,7 +338,7 @@ impl Painter<'_> {
             self.text(&format!("{}:", d.letter), row, 12.0, true, INK, Left);
             self.text(&format!("{} free", size(d.free)), row, 12.0, false, DIM, Right);
             let m = Rect::new(c.x + 24.0, row.y + 6.0, c.w - 24.0 - 86.0, 5.0);
-            self.meter(m, ratio(d.total - d.free, d.total), BLUE);
+            self.meter(m, ratio(d.total - d.free, d.total), drive_color(d.free, d.total));
         }
     }
 
@@ -501,6 +509,26 @@ fn clock(hour: u16, minute: u16) -> String {
     let half = if hour < 12 { "AM" } else { "PM" };
     format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
 }
+fn date(weekday: u16, month: u16, day: u16) -> String {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{}, {} {day}", DAYS[weekday as usize % 7], MONTHS[(month as usize + 11) % 12])
+}
+fn memory_color(used: f32) -> u32 {
+    if used >= 0.95 { HOT } else if used >= 0.85 { WARN } else { BLUE }
+}
+/// Nearly full means both a small share and little space: 5% of a huge drive is still plenty.
+fn drive_color(free: u64, total: u64) -> u32 {
+    let (share, gb) = (ratio(free, total), free >> 30);
+    if share < 0.05 && gb < 20 {
+        HOT
+    } else if share < 0.1 && gb < 50 {
+        WARN
+    } else {
+        BLUE
+    }
+}
 fn ratio(a: u64, b: u64) -> f32 {
     if b == 0 { 0.0 } else { a as f32 / b as f32 }
 }
@@ -543,11 +571,27 @@ fn bytes(b: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::*;
 
     #[test]
     fn clock_is_12_hour() {
         let t = [(0, 5), (9, 30), (11, 59), (12, 0), (13, 7), (23, 59)].map(|(h, m)| clock(h, m));
         assert_eq!(t, ["12:05 AM", "9:30 AM", "11:59 AM", "12:00 PM", "1:07 PM", "11:59 PM"]);
+    }
+
+    #[test]
+    fn date_names() {
+        assert_eq!(date(4, 12, 31), "Thu, Dec 31");
+        assert_eq!(date(0, 1, 3), "Sun, Jan 3");
+    }
+
+    #[test]
+    fn bars_warn_when_nearly_full() {
+        let g = 1u64 << 30;
+        assert_eq!(drive_color(300 * g, 500 * g), BLUE);
+        assert_eq!(drive_color(40 * g, 500 * g), WARN);
+        assert_eq!(drive_color(10 * g, 500 * g), HOT);
+        assert_eq!(drive_color(150 * g, 4000 * g), BLUE);
+        assert_eq!([0.6, 0.9, 0.97].map(memory_color), [BLUE, WARN, HOT]);
     }
 }

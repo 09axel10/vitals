@@ -32,6 +32,8 @@ pub struct Cpu {
     pub cores: Vec<f32>,
     pub ghz: Option<f32>,
     pub temp: Option<f32>,
+    /// Highest temperature since Vitals started.
+    pub peak: Option<f32>,
     pub temp_supported: bool,
     pub watts: Option<f32>,
     pub history: History,
@@ -42,6 +44,7 @@ pub struct Gpu {
     pub name: String,
     pub usage: Option<f32>,
     pub temp: Option<f32>,
+    pub peak: Option<f32>,
     pub watts: Option<f32>,
     pub mhz: Option<u32>,
     /// Share of the power limit, where watts aren't available.
@@ -138,6 +141,10 @@ impl Sensors {
         if let Some(g) = &mut self.any_gpu {
             g.sample(st.gpu.get_or_insert_with(Gpu::default));
         }
+        st.cpu.peak = hottest(st.cpu.peak, st.cpu.temp);
+        if let Some(g) = &mut st.gpu {
+            g.peak = hottest(g.peak, g.temp);
+        }
         unsafe {
             let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
             let _ = GlobalMemoryStatusEx(&mut m);
@@ -154,6 +161,10 @@ impl Sensors {
         }
         self.tick += 1;
     }
+}
+
+fn hottest(a: Option<f32>, b: Option<f32>) -> Option<f32> {
+    a.into_iter().chain(b).reduce(f32::max)
 }
 
 fn cpu_name() -> String {
@@ -627,6 +638,14 @@ impl ProcessSampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peak_only_rises() {
+        assert_eq!(hottest(None, None), None);
+        assert_eq!(hottest(None, Some(50.0)), Some(50.0));
+        assert_eq!(hottest(Some(60.0), Some(50.0)), Some(60.0));
+        assert_eq!(hottest(Some(60.0), None), Some(60.0));
+    }
 
     #[test]
     fn intel_temperature_counts_down_from_the_limit() {

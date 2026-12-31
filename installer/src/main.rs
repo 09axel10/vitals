@@ -1,4 +1,4 @@
-//! One-file installer for Vitals. Also acts as the uninstaller (`--uninstall`).
+//! One-file installer for Vitals by Bori3Design. Also acts as the uninstaller (`--uninstall`).
 //! `--silent` shows no dialogs and leaves the optional driver alone.
 #![windows_subsystem = "windows"]
 use std::os::windows::process::CommandExt;
@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Built first by build-installer.ps1.
 const APP: &[u8] = include_bytes!(env!("VITALS_EXE"));
+const NAME: &str = "Vitals by Bori3Design";
 const PAWNIO_DLL: &str = "C:\\Program Files\\PawnIO\\PawnIOLib.dll";
 const UNINSTALL_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vitals");
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -35,7 +36,7 @@ fn main() {
 }
 
 fn say(text: &str, style: MESSAGEBOX_STYLE) -> bool {
-    let r = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Vitals Setup"), style | MB_SETFOREGROUND) };
+    let r = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Vitals by Bori3Design Setup"), style | MB_SETFOREGROUND) };
     r == IDYES || r == IDOK
 }
 
@@ -45,15 +46,16 @@ fn folder(var: &str, fallback: &str) -> PathBuf {
 fn app_dir() -> PathBuf {
     folder("ProgramFiles", "C:\\Program Files").join("Vitals")
 }
-fn shortcut() -> PathBuf {
-    folder("ProgramData", "C:\\ProgramData").join("Microsoft\\Windows\\Start Menu\\Programs\\Vitals.lnk")
+fn shortcut(name: &str) -> PathBuf {
+    let menu = folder("ProgramData", "C:\\ProgramData").join("Microsoft\\Windows\\Start Menu\\Programs");
+    menu.join(format!("{name}.lnk"))
 }
 fn system32(exe: &str) -> PathBuf {
     folder("SystemRoot", "C:\\Windows").join("System32").join(exe)
 }
 
 fn install(silent: bool) -> Result<()> {
-    let intro = "Install Vitals on this PC?\n\n\
+    let intro = "Install Vitals by Bori3Design on this PC?\n\n\
         It goes in Program Files and starts when you sign in. \
         You can remove it any time in Settings > Apps.";
     if !silent && !say(intro, MB_YESNO | MB_ICONQUESTION) {
@@ -79,21 +81,23 @@ fn install(silent: bool) -> Result<()> {
     write(&dir.join("Uninstall.exe"), &me)?;
     create_task(&dir)?;
     create_shortcut(&dir).map_err(|e| format!("Could not create the Start menu entry: {e}"))?;
+    // Its name before 0.2.
+    let _ = fs::remove_file(shortcut("Vitals"));
     register_uninstaller(&dir)?;
     schtasks(&["/run", "/tn", "Vitals"])?;
     if !silent {
-        say(&format!("Vitals is installed and running.{note}"), MB_ICONINFORMATION);
+        say(&format!("{NAME} is installed and running.{note}"), MB_ICONINFORMATION);
     }
     Ok(())
 }
 
 fn uninstall(silent: bool) -> Result<()> {
-    if !silent && !say("Remove Vitals from this PC?", MB_YESNO | MB_ICONQUESTION) {
+    if !silent && !say("Remove Vitals by Bori3Design from this PC?", MB_YESNO | MB_ICONQUESTION) {
         return Ok(());
     }
     close_app()?;
     let _ = schtasks(&["/delete", "/tn", "Vitals", "/f"]);
-    let _ = fs::remove_file(shortcut());
+    let _ = fs::remove_file(shortcut(NAME));
     let dir = app_dir();
     for f in ["Vitals.exe", "vitals.ini"] {
         let _ = fs::remove_file(dir.join(f));
@@ -108,7 +112,7 @@ fn uninstall(silent: bool) -> Result<()> {
         } else {
             ""
         };
-        say(&format!("Vitals was removed.{pawn}"), MB_ICONINFORMATION);
+        say(&format!("{NAME} was removed.{pawn}"), MB_ICONINFORMATION);
     }
     // A running program can't delete itself, so a helper does it a moment later.
     // `rmdir` without /s only removes the folder if nothing else is in it.
@@ -210,7 +214,7 @@ fn create_shortcut(dir: &Path) -> windows::core::Result<()> {
         link.SetArguments(w!("/run /tn Vitals"))?;
         link.SetIconLocation(&HSTRING::from(dir.join("Vitals.exe").as_path()), 0)?;
         link.SetShowCmd(SW_SHOWMINNOACTIVE)?;
-        link.cast::<IPersistFile>()?.Save(&HSTRING::from(shortcut().as_path()), true)
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(shortcut(NAME).as_path()), true)
     }
 }
 
@@ -225,7 +229,8 @@ fn register_uninstaller(dir: &Path) -> Result<()> {
     };
     let un = dir.join("Uninstall.exe");
     for r in [
-        text(w!("DisplayName"), "Vitals"),
+        text(w!("DisplayName"), NAME),
+        text(w!("Publisher"), "Bori3Design"),
         text(w!("DisplayVersion"), env!("CARGO_PKG_VERSION")),
         text(w!("DisplayIcon"), &dir.join("Vitals.exe").to_string_lossy()),
         text(w!("InstallLocation"), &dir.to_string_lossy()),
